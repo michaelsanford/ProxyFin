@@ -128,7 +128,24 @@ jobs:
       - name: Run PSScriptAnalyzer
         shell: pwsh
         run: |
-          Install-Module -Name PSScriptAnalyzer -Force -Scope CurrentUser
+          # Prefer the module preinstalled on the runner image; only hit PSGallery
+          # (with retries) if it is missing, so gallery outages don't fail CI.
+          if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
+            $attempt = 0
+            while ($true) {
+              try {
+                $attempt++
+                Install-Module -Name PSScriptAnalyzer -Repository PSGallery -Force -Scope CurrentUser -ErrorAction Stop
+                break
+              } catch {
+                if ($attempt -ge 3) { throw }
+                Write-Warning "Install attempt $attempt failed: $($_.Exception.Message). Retrying..."
+                Start-Sleep -Seconds (10 * $attempt)
+              }
+            }
+          }
+          Import-Module PSScriptAnalyzer
+          Write-Host "Using PSScriptAnalyzer $((Get-Module PSScriptAnalyzer).Version)"
           $results = Invoke-ScriptAnalyzer -Path ./Verify-Setup.ps1 -Severity Error
           if ($results) {
             $results | Format-Table -AutoSize
